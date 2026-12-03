@@ -51,8 +51,8 @@ def release_year(album: Dict[str, Any]) -> int:
         return 0
 
 
-def match_preview(artist_name: str, track_name: str, itunes_songs: List[Dict[str, Any]]) -> Optional[str]:
-    """Preview URL for a track, only when both the artist and the title agree."""
+def match_song(artist_name: str, track_name: str, itunes_songs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The iTunes song for a track, only when both the artist and the title agree."""
     wanted_artist = fold(artist_name)
     wanted_title = title_key(track_name)
     if not wanted_title:
@@ -62,7 +62,7 @@ def match_preview(artist_name: str, track_name: str, itunes_songs: List[Dict[str
         if wanted_artist not in credited:
             continue
         if title_key(song.get("trackName", "")) == wanted_title:
-            return song["previewUrl"]
+            return song
     return None
 
 
@@ -137,7 +137,8 @@ def sync_catalog(
         songs = itunes.artist_songs(spotify_artist["name"]) if previews and tracks else []
         primary_genre = genres[0]
         for item in tracks:
-            preview = match_preview(spotify_artist["name"], item["name"], songs) if previews else None
+            song = match_song(spotify_artist["name"], item["name"], songs) if previews else None
+            preview = song["previewUrl"] if song else None
             existing = session.exec(select(Track).where(Track.spotify_id == item["id"])).first()
             if existing is None:
                 existing = Track(
@@ -159,6 +160,8 @@ def sync_catalog(
                     existing.genre = primary_genre
             if preview:
                 existing.preview_url = preview  # never overwrite a known preview with "no match"
+                if song.get("trackId"):
+                    existing.apple_music_id = str(song["trackId"])
             session.add(existing)
             if existing.preview_url:
                 report.previews_matched += 1

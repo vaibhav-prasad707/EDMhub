@@ -13,6 +13,7 @@ STATEMENTS = [
     "ALTER TABLE edm_artists ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE edm_tracks ADD COLUMN IF NOT EXISTS spotify_id VARCHAR",
     "ALTER TABLE edm_tracks ADD COLUMN IF NOT EXISTS spotify_uri VARCHAR",
+    "ALTER TABLE edm_tracks ADD COLUMN IF NOT EXISTS apple_music_id VARCHAR",
     "ALTER TABLE edm_tracks ADD COLUMN IF NOT EXISTS source VARCHAR NOT NULL DEFAULT 'seed'",
     "CREATE UNIQUE INDEX IF NOT EXISTS ix_edm_tracks_spotify_id ON edm_tracks (spotify_id)",
 ]

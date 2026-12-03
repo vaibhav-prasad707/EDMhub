@@ -51,6 +51,8 @@ class Track(SQLModel, table=True):
     preview_url: Optional[str] = None
     spotify_id: Optional[str] = Field(default=None, unique=True, index=True)
     spotify_uri: Optional[str] = None
+    # Apple Music catalog song id (the iTunes trackId), used for full-track playback via MusicKit
+    apple_music_id: Optional[str] = None
     # "seed" = built-in placeholder catalog, "spotify" = imported by the sync script
     source: str = Field(default="seed", sa_column_kwargs={"server_default": "seed"})
 
@@ -119,6 +121,20 @@ class SpotifyLink(SQLModel, table=True):
     user_id: str = Field(primary_key=True, foreign_key="edm_users.id")
     spotify_user_id: Optional[str] = None
     refresh_token_enc: str  # encrypted at rest, see app/core/crypto.py
+    linked_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
+    )
+
+
+class AppleMusicLink(SQLModel, table=True):
+    """A user's connected Apple Music account. The Music User Token is deliberately not stored:
+    MusicKit keeps it in the browser, and the server only needs to remember that the link exists."""
+
+    __tablename__ = "edm_apple_music_links"
+
+    user_id: str = Field(primary_key=True, foreign_key="edm_users.id")
+    storefront: Optional[str] = None
     linked_at: Optional[datetime] = Field(
         default=None,
         sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),

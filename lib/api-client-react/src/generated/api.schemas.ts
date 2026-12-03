@@ -26,6 +26,25 @@ export interface SpotifyAccessToken {
   expiresIn: number;
 }
 
+export interface AppleMusicDeveloperToken {
+  token: string;
+  expiresIn: number;
+}
+
+export interface AppleMusicStatus {
+  connected: boolean;
+  /** @nullable */
+  storefront?: string | null;
+}
+
+export interface AppleMusicLinkInput {
+  /**
+     * @minLength 1
+     * @maxLength 4096
+     */
+  musicUserToken: string;
+}
+
 export interface SignupInput {
   /**
      * @minLength 3
@@ -71,6 +90,11 @@ export interface Track {
      * @nullable
      */
   spotifyUri?: string | null;
+  /**
+     * Apple Music catalog song id, present for tracks matched on iTunes
+     * @nullable
+     */
+  appleMusicId?: string | null;
 }
 
 export interface Artist {

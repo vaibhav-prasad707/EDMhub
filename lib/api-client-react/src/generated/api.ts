@@ -21,6 +21,9 @@ import type {
 
 import type {
   ActivityItem,
+  AppleMusicDeveloperToken,
+  AppleMusicLinkInput,
+  AppleMusicStatus,
   Artist,
   ArtistDetail,
   Dashboard,
@@ -744,6 +747,302 @@ export const useDisconnectSpotify = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getDisconnectSpotifyMutationOptions(options));
+    }
+
+export const getGetAppleMusicDeveloperTokenUrl = () => {
+
+
+
+
+  return `/api/applemusic/developer-token`
+}
+
+/**
+ * @summary Short-lived MusicKit developer token
+ */
+export const getAppleMusicDeveloperToken = async ( options?: Parameters<typeof customFetch>[1]): Promise<AppleMusicDeveloperToken> => {
+
+  return customFetch<AppleMusicDeveloperToken>(getGetAppleMusicDeveloperTokenUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAppleMusicDeveloperTokenQueryKey = () => {
+    return [
+    `/api/applemusic/developer-token`
+    ] as const;
+    }
+
+
+export const getGetAppleMusicDeveloperTokenQueryOptions = <TData = Awaited<ReturnType<typeof getAppleMusicDeveloperToken>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAppleMusicDeveloperToken>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAppleMusicDeveloperTokenQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAppleMusicDeveloperToken>>> = ({ signal }) => getAppleMusicDeveloperToken({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAppleMusicDeveloperToken>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAppleMusicDeveloperTokenQueryResult = NonNullable<Awaited<ReturnType<typeof getAppleMusicDeveloperToken>>>
+export type GetAppleMusicDeveloperTokenQueryError = ErrorType<void>
+
+
+/**
+ * @summary Short-lived MusicKit developer token
+ */
+
+export function useGetAppleMusicDeveloperToken<TData = Awaited<ReturnType<typeof getAppleMusicDeveloperToken>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAppleMusicDeveloperToken>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAppleMusicDeveloperTokenQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAppleMusicStatusUrl = () => {
+
+
+
+
+  return `/api/applemusic/status`
+}
+
+/**
+ * @summary Whether the signed-in user has connected Apple Music
+ */
+export const getAppleMusicStatus = async ( options?: Parameters<typeof customFetch>[1]): Promise<AppleMusicStatus> => {
+
+  return customFetch<AppleMusicStatus>(getGetAppleMusicStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAppleMusicStatusQueryKey = () => {
+    return [
+    `/api/applemusic/status`
+    ] as const;
+    }
+
+
+export const getGetAppleMusicStatusQueryOptions = <TData = Awaited<ReturnType<typeof getAppleMusicStatus>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAppleMusicStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAppleMusicStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAppleMusicStatus>>> = ({ signal }) => getAppleMusicStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAppleMusicStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAppleMusicStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getAppleMusicStatus>>>
+export type GetAppleMusicStatusQueryError = ErrorType<void>
+
+
+/**
+ * @summary Whether the signed-in user has connected Apple Music
+ */
+
+export function useGetAppleMusicStatus<TData = Awaited<ReturnType<typeof getAppleMusicStatus>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAppleMusicStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAppleMusicStatusQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getLinkAppleMusicUrl = () => {
+
+
+
+
+  return `/api/applemusic/link`
+}
+
+/**
+ * @summary Verify a Music User Token from MusicKit and record the connection
+ */
+export const linkAppleMusic = async (appleMusicLinkInput: AppleMusicLinkInput, options?: Parameters<typeof customFetch>[1]): Promise<AppleMusicStatus> => {
+
+  return customFetch<AppleMusicStatus>(getLinkAppleMusicUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(appleMusicLinkInput)
+  }
+);}
+
+
+
+
+
+export const getLinkAppleMusicMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkAppleMusic>>, TError,{data: BodyType<AppleMusicLinkInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof linkAppleMusic>>, TError,{data: BodyType<AppleMusicLinkInput>}, TContext> => {
+
+const mutationKey = ['linkAppleMusic'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof linkAppleMusic>>, {data: BodyType<AppleMusicLinkInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  linkAppleMusic(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LinkAppleMusicMutationResult = NonNullable<Awaited<ReturnType<typeof linkAppleMusic>>>
+    export type LinkAppleMusicMutationBody = BodyType<AppleMusicLinkInput>
+    export type LinkAppleMusicMutationError = ErrorType<void>
+
+    /**
+ * @summary Verify a Music User Token from MusicKit and record the connection
+ */
+export const useLinkAppleMusic = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkAppleMusic>>, TError,{data: BodyType<AppleMusicLinkInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof linkAppleMusic>>,
+        TError,
+        {data: BodyType<AppleMusicLinkInput>},
+        TContext
+      > => {
+      return useMutation(getLinkAppleMusicMutationOptions(options));
+    }
+
+export const getDisconnectAppleMusicUrl = () => {
+
+
+
+
+  return `/api/applemusic/link`
+}
+
+/**
+ * @summary Disconnect the Apple Music account
+ */
+export const disconnectAppleMusic = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDisconnectAppleMusicUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisconnectAppleMusicMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectAppleMusic>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disconnectAppleMusic>>, TError,void, TContext> => {
+
+const mutationKey = ['disconnectAppleMusic'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disconnectAppleMusic>>, void> = () => {
+
+
+          return  disconnectAppleMusic(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisconnectAppleMusicMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectAppleMusic>>>
+
+    export type DisconnectAppleMusicMutationError = ErrorType<void>
+
+    /**
+ * @summary Disconnect the Apple Music account
+ */
+export const useDisconnectAppleMusic = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectAppleMusic>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof disconnectAppleMusic>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getDisconnectAppleMusicMutationOptions(options));
     }
 
 export const getListGenresUrl = () => {

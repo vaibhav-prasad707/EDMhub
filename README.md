@@ -64,6 +64,16 @@ cd artifacts/api-server-python
 - To stream full tracks, click **Connect** in the sidebar to link Spotify. This needs **Spotify Premium**, and while your Spotify app is in Development Mode the account must be added under *User Management* in the Spotify dashboard.
 - In the Spotify dashboard, add the redirect URI `http://127.0.0.1:18796/api/spotify/callback`. Spotify does not allow `localhost`, so open the app at `127.0.0.1`.
 
+### Apple Music
+
+Click **Connect** on the Apple Music row in the sidebar to stream full tracks through MusicKit. This needs an **Apple Music subscription** on the account, plus a MusicKit key from a paid Apple Developer account:
+
+1. In *Certificates, Identifiers & Profiles → Keys*, create a key with **Media Services (MusicKit)** enabled and download the `.p8` file.
+2. Set `APPLE_MUSIC_TEAM_ID`, `APPLE_MUSIC_KEY_ID` and `APPLE_MUSIC_PRIVATE_KEY` in `.env` (see below).
+3. Songs only play in full if they have an Apple Music id. The sync stores it when it matches a song on iTunes, so run `sync_spotify --refresh` once to fill it in for tracks you already imported.
+
+The server signs a short-lived developer token; the Music User Token stays in the browser and is never stored. If both services are connected, Spotify is tried first, then Apple Music, then the preview clip.
+
 ## Environment variables
 
 Set these in `artifacts/api-server-python/.env`.
@@ -74,6 +84,7 @@ Set these in `artifacts/api-server-python/.env`.
 | `JWT_SECRET` | Signs session cookies. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `COOKIE_SECURE` | `true` when served over HTTPS (default `false`) |
 | `SPOTIPY_CLIENT_ID` / `SPOTIPY_CLIENT_SECRET` | Spotify app credentials (keep secret) |
+| `APPLE_MUSIC_TEAM_ID` / `APPLE_MUSIC_KEY_ID` / `APPLE_MUSIC_PRIVATE_KEY` | MusicKit key details. The private key is the `.p8` contents with newlines written as `\n` (keep secret) |
 | `SPOTIFY_REDIRECT_URI` | Defaults to `http://127.0.0.1:18796/api/spotify/callback` |
 
 ## Repository layout

@@ -14,6 +14,8 @@ tags:
     description: Accounts and sessions
   - name: spotify
     description: Connecting a Spotify account for full-track playback
+  - name: applemusic
+    description: Connecting an Apple Music account for full-track playback
   - name: library
     description: Playlists and catalog search
   - name: artists
@@ -153,6 +155,69 @@ paths:
       operationId: disconnectSpotify
       tags: [spotify]
       summary: Disconnect the Spotify account
+      responses:
+        "204":
+          description: Disconnected
+        "401":
+          description: Not signed in
+  /applemusic/developer-token:
+    get:
+      operationId: getAppleMusicDeveloperToken
+      tags: [applemusic]
+      summary: Short-lived MusicKit developer token
+      responses:
+        "200":
+          description: Developer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppleMusicDeveloperToken"
+        "401":
+          description: Not signed in
+        "503":
+          description: Apple Music is not configured on this server
+  /applemusic/status:
+    get:
+      operationId: getAppleMusicStatus
+      tags: [applemusic]
+      summary: Whether the signed-in user has connected Apple Music
+      responses:
+        "200":
+          description: Connection state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppleMusicStatus"
+        "401":
+          description: Not signed in
+  /applemusic/link:
+    post:
+      operationId: linkAppleMusic
+      tags: [applemusic]
+      summary: Verify a Music User Token from MusicKit and record the connection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppleMusicLinkInput"
+      responses:
+        "200":
+          description: Connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppleMusicStatus"
+        "400":
+          description: Apple Music rejected the token
+        "401":
+          description: Not signed in
+        "503":
+          description: Apple Music is not configured on this server
+    delete:
+      operationId: disconnectAppleMusic
+      tags: [applemusic]
+      summary: Disconnect the Apple Music account
       responses:
         "204":
           description: Disconnected
@@ -581,6 +646,30 @@ components:
           type: string
         expiresIn:
           type: integer
+    AppleMusicDeveloperToken:
+      type: object
+      required: [token, expiresIn]
+      properties:
+        token:
+          type: string
+        expiresIn:
+          type: integer
+    AppleMusicStatus:
+      type: object
+      required: [connected]
+      properties:
+        connected:
+          type: boolean
+        storefront:
+          type: ["string", "null"]
+    AppleMusicLinkInput:
+      type: object
+      required: [musicUserToken]
+      properties:
+        musicUserToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
     SignupInput:
       type: object
       required: [username, email, password]
@@ -644,6 +733,9 @@ components:
         spotifyUri:
           type: ["string", "null"]
           description: Spotify URI, present for tracks imported from Spotify
+        appleMusicId:
+          type: ["string", "null"]
+          description: Apple Music catalog song id, present for tracks matched on iTunes
     Artist:
       type: object
       required: [id, name, imageUrl, bio, genres, followers, accent, topTrack]

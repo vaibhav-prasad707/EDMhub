@@ -1,18 +1,33 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  getAppleMusicDeveloperToken,
+  getGetAppleMusicStatusQueryKey,
   getGetSpotifyStatusQueryKey,
   getSpotifyAccessToken,
   getSpotifyAuthorizeUrl,
+  useDisconnectAppleMusic,
   useDisconnectSpotify,
+  useGetAppleMusicStatus,
   useGetSpotifyStatus,
+  useLinkAppleMusic,
   type Track,
 } from '@workspace/api-client-react';
+import { toast } from '@/hooks/use-toast';
+import { loadMusicKit, type MusicKitInstance } from '@/lib/musickit';
 import { loadSpotifySdk, type SpotifyPlayer, type SpotifyPlayerState } from '@/lib/spotify-sdk';
 
 type SpotifyConnection = {
   connected: boolean; // the user has linked a Spotify account
   ready: boolean; // the in-browser Spotify device is up
+  busy: boolean;
+  connect: () => void;
+  disconnect: () => void;
+};
+
+type AppleMusicConnection = {
+  connected: boolean; // the user has linked an Apple Music account
+  ready: boolean; // MusicKit is configured and authorized in this browser
   busy: boolean;
   connect: () => void;
   disconnect: () => void;
@@ -27,6 +42,7 @@ type PlayerState = {
   duration: number;
   volume: number;
   spotify: SpotifyConnection;
+  appleMusic: AppleMusicConnection;
   canPlay: (track: Track) => boolean;
   playTrack: (track: Track, queue?: Track[]) => void;
   toggle: () => void;
@@ -52,15 +68,29 @@ async function spotifyToken(): Promise<string> {
   return t.accessToken;
 }
 
+// One MusicKit instance per page. The developer token is a short-lived JWT signed by the server.
+let musicKitPromise: Promise<MusicKitInstance> | null = null;
+function getMusicKit(): Promise<MusicKitInstance> {
+  if (!musicKitPromise) {
+    musicKitPromise = (async () => {
+      const [MusicKit, dev] = await Promise.all([loadMusicKit(), getAppleMusicDeveloperToken()]);
+      return MusicKit.configure({ developerToken: dev.token, app: { name: 'EDM Hub', build: '1.0' } });
+    })();
+    musicKitPromise.catch(() => { musicKitPromise = null; });
+  }
+  return musicKitPromise;
+}
+
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const spotifyRef = useRef<SpotifyPlayer | null>(null);
   const deviceRef = useRef<string | null>(null);
-  const engineRef = useRef<'preview' | 'spotify'>('preview');
+  const engineRef = useRef<'preview' | 'spotify' | 'apple'>('preview');
   const queueRef = useRef<Track[]>([]);
   const currentRef = useRef<Track | null>(null);
   const volumeRef = useRef(0.8);
+  const musicRef = useRef<MusicKitInstance | null>(null);
   const spotifyClock = useRef({ position: 0, at: 0, paused: true });
   const endedHandled = useRef(false);
 
@@ -73,14 +103,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [volume, setVolumeState] = useState(0.8);
   const [sdkReady, setSdkReady] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [appleReady, setAppleReady] = useState(false);
+  const [appleConnecting, setAppleConnecting] = useState(false);
 
   const status = useGetSpotifyStatus({ query: { queryKey: getGetSpotifyStatusQueryKey(), staleTime: 60_000 } });
   const connected = status.data?.connected ?? false;
   const disconnectMutation = useDisconnectSpotify();
 
+  const appleStatus = useGetAppleMusicStatus({ query: { queryKey: getGetAppleMusicStatusQueryKey(), staleTime: 60_000 } });
+  const appleConnected = appleStatus.data?.connected ?? false;
+  const appleLink = useLinkAppleMusic();
+  const appleUnlink = useDisconnectAppleMusic();
+
   const canPlay = useCallback(
-    (track: Track) => Boolean(track.previewUrl) || Boolean(track.spotifyUri && sdkReady),
-    [sdkReady],
+    (track: Track) => Boolean(track.previewUrl) || Boolean(track.spotifyUri && sdkReady) || Boolean(track.appleMusicId && appleReady),
+    [sdkReady, appleReady],
   );
 
   const stopPreview = useCallback(() => {
@@ -91,6 +128,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const startPreview = useCallback((track: Track): boolean => {
     const audio = audioRef.current;
     if (!audio || !track.previewUrl) return false;
+    void musicRef.current?.pause();
     engineRef.current = 'preview';
     currentRef.current = track;
     setCurrent(track);
@@ -112,6 +150,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const device = deviceRef.current;
     if (!player || !device || !track.spotifyUri) return false;
     stopPreview();
+    void musicRef.current?.pause();
     engineRef.current = 'spotify';
     currentRef.current = track;
     endedHandled.current = false;
@@ -134,17 +173,39 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [stopPreview]);
 
+  const startApple = useCallback(async (track: Track): Promise<boolean> => {
+    const music = musicRef.current;
+    if (!music || !track.appleMusicId) return false;
+    stopPreview();
+    void spotifyRef.current?.pause();
+    engineRef.current = 'apple';
+    currentRef.current = track;
+    endedHandled.current = false;
+    setCurrent(track);
+    setCurrentTime(0);
+    setDuration(0);
+    setLoading(true);
+    try {
+      await music.setQueue({ song: track.appleMusicId });
+      await music.play();
+      return true;
+    } catch {
+      setLoading(false);
+      return false;
+    }
+  }, [stopPreview]);
+
   const start = useCallback(async (track: Track) => {
     setError(null);
-    if (track.spotifyUri && sdkReady) {
-      if (await startSpotify(track)) return;
-      // Spotify refused (account not allowlisted, no Premium, ...): fall back to the preview clip.
-      if (startPreview(track)) { setError('Spotify playback unavailable, playing a preview'); return; }
-      setError('Spotify playback failed for this account');
+    // Full-track engines first (Spotify, then Apple Music); the preview clip is the fallback.
+    if (track.spotifyUri && sdkReady && await startSpotify(track)) return;
+    if (track.appleMusicId && appleReady && await startApple(track)) return;
+    if (startPreview(track)) {
+      if ((track.spotifyUri && sdkReady) || (track.appleMusicId && appleReady)) setError('Full-track playback unavailable, playing a preview');
       return;
     }
-    if (!startPreview(track)) setError('No audio available for this track');
-  }, [sdkReady, startPreview, startSpotify]);
+    setError(track.spotifyUri || track.appleMusicId ? 'Full-track playback failed for this account' : 'No audio available for this track');
+  }, [sdkReady, appleReady, startPreview, startSpotify, startApple]);
 
   const next = useCallback(() => {
     const queue = queueRef.current;
@@ -238,6 +299,57 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [connected, startPreview]);
 
+  // Warm MusicKit up front so the Connect click can open Apple's consent popup immediately.
+  useEffect(() => { getMusicKit().catch(() => undefined); }, []);
+
+  // Apple Music engine: MusicKit JS, only for users who linked an account.
+  useEffect(() => {
+    if (!appleConnected) return;
+    let cancelled = false;
+    let music: MusicKitInstance | null = null;
+    const onState = ({ state }: { state: number }) => {
+      if (engineRef.current !== 'apple') return;
+      const S = window.MusicKit?.PlaybackStates;
+      if (!S) return;
+      if (state === S.playing) { setPlaying(true); setLoading(false); }
+      else if (state === S.paused || state === S.stopped) { setPlaying(false); setLoading(false); }
+      else if (state === S.ended) {
+        setPlaying(false);
+        if (!endedHandled.current) { endedHandled.current = true; nextRef.current(); }
+      } else setLoading(true); // loading, waiting, seeking, ...
+    };
+    const onTime = ({ currentPlaybackTime, currentPlaybackDuration }: { currentPlaybackTime: number; currentPlaybackDuration: number }) => {
+      if (engineRef.current !== 'apple') return;
+      setCurrentTime(currentPlaybackTime || 0);
+      setDuration(currentPlaybackDuration || 0);
+    };
+    const onError = () => {
+      if (engineRef.current !== 'apple') return;
+      const t = currentRef.current;
+      if (t && startPreview(t)) setError('Apple Music could not play this track, playing a preview');
+      else setError('Apple Music could not play this track');
+    };
+    getMusicKit().then(m => {
+      if (cancelled) return;
+      music = m;
+      musicRef.current = m;
+      m.volume = volumeRef.current;
+      m.addEventListener('playbackStateDidChange', onState);
+      m.addEventListener('playbackTimeDidChange', onTime);
+      m.addEventListener('mediaPlaybackError', onError);
+      // Linked on another device, or the browser's Music User Token expired: user must reconnect.
+      setAppleReady(m.isAuthorized);
+    }).catch(() => setError('Could not load Apple Music'));
+    return () => {
+      cancelled = true;
+      music?.removeEventListener('playbackStateDidChange', onState);
+      music?.removeEventListener('playbackTimeDidChange', onTime);
+      music?.removeEventListener('mediaPlaybackError', onError);
+      musicRef.current = null;
+      setAppleReady(false);
+    };
+  }, [appleConnected, startPreview]);
+
   // The SDK only reports state on changes, so advance the progress bar locally while playing.
   useEffect(() => {
     if (!playing || engineRef.current !== 'spotify') return;
@@ -248,12 +360,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(id);
   }, [playing]);
 
+  const toggleApple = useCallback(() => {
+    const music = musicRef.current;
+    if (!music) return;
+    if (music.playbackState === window.MusicKit?.PlaybackStates.playing) void music.pause();
+    else music.play().catch(() => setError('Could not play this track'));
+  }, []);
+
   const playTrack = useCallback((track: Track, queue?: Track[]) => {
     if (queue) queueRef.current = queue.filter(canPlay);
     else if (!queueRef.current.some(t => t.id === track.id)) queueRef.current = [track];
     // Clicking the track that is already loaded toggles it instead of restarting.
-    if (currentRef.current?.id === track.id && (engineRef.current === 'spotify' || audioRef.current?.src)) {
+    if (currentRef.current?.id === track.id && (engineRef.current !== 'preview' || audioRef.current?.src)) {
       if (engineRef.current === 'spotify') void spotifyRef.current?.togglePlay();
+      else if (engineRef.current === 'apple') toggleApple();
       else {
         const audio = audioRef.current!;
         if (audio.paused) audio.play().catch(() => setError('Could not play this track'));
@@ -263,21 +383,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     void spotifyRef.current?.activateElement(); // must run inside the click that starts playback
     void start(track);
-  }, [canPlay, start]);
+  }, [canPlay, start, toggleApple]);
 
   const toggle = useCallback(() => {
     if (!currentRef.current) return;
     if (engineRef.current === 'spotify') { void spotifyRef.current?.togglePlay(); return; }
+    if (engineRef.current === 'apple') { toggleApple(); return; }
     const audio = audioRef.current;
     if (!audio) return;
     if (audio.paused) audio.play().catch(() => setError('Could not play this track'));
     else audio.pause();
-  }, []);
+  }, [toggleApple]);
 
   const seek = useCallback((fraction: number) => {
     const f = Math.min(Math.max(fraction, 0), 1);
     if (engineRef.current === 'spotify') {
       if (duration > 0) void spotifyRef.current?.seek(Math.round(f * duration * 1000));
+      return;
+    }
+    if (engineRef.current === 'apple') {
+      if (duration > 0) void musicRef.current?.seekToTime(f * duration);
       return;
     }
     const audio = audioRef.current;
@@ -289,6 +414,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     volumeRef.current = v;
     if (audioRef.current) audioRef.current.volume = v;
     void spotifyRef.current?.setVolume(v);
+    if (musicRef.current) musicRef.current.volume = v;
     setVolumeState(v);
   }, []);
 
@@ -313,9 +439,41 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     },
   }), [connected, sdkReady, connecting, disconnectMutation, qc]);
 
+  const appleMusic = useMemo<AppleMusicConnection>(() => ({
+    connected: appleConnected,
+    ready: appleReady,
+    busy: appleConnecting || appleUnlink.isPending,
+    connect: () => {
+      setAppleConnecting(true);
+      getMusicKit()
+        .then(m => m.authorize())
+        .then(token => appleLink.mutateAsync({ data: { musicUserToken: token } }))
+        .then(() => qc.invalidateQueries({ queryKey: getGetAppleMusicStatusQueryKey() }))
+        .catch((err: unknown) => {
+          const status = (err as { status?: number } | null)?.status;
+          const description = status === 503
+            ? 'Apple Music is not set up on this server yet (missing MusicKit credentials).'
+            : status === 400
+              ? 'Apple rejected the sign-in. Try again.'
+              : 'The Apple Music popup was closed or could not open. Try again.';
+          toast({ title: 'Apple Music connection failed', description, variant: 'destructive' });
+        })
+        .finally(() => setAppleConnecting(false));
+    },
+    disconnect: () => {
+      appleUnlink.mutate(undefined, {
+        onSuccess: () => {
+          void musicRef.current?.unauthorize().catch(() => undefined);
+          if (engineRef.current === 'apple') { void musicRef.current?.pause(); currentRef.current = null; setCurrent(null); setPlaying(false); }
+          qc.invalidateQueries({ queryKey: getGetAppleMusicStatusQueryKey() });
+        },
+      });
+    },
+  }), [appleConnected, appleReady, appleConnecting, appleUnlink, appleLink, qc]);
+
   const value = useMemo(
-    () => ({ current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next }),
-    [current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next],
+    () => ({ current, playing, loading, error, currentTime, duration, volume, spotify, appleMusic, canPlay, playTrack, toggle, seek, setVolume, next }),
+    [current, playing, loading, error, currentTime, duration, volume, spotify, appleMusic, canPlay, playTrack, toggle, seek, setVolume, next],
   );
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }

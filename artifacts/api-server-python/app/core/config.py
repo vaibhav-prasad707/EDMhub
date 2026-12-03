@@ -23,5 +23,12 @@ class Settings(BaseSettings):
     # loopback IP literal, so use 127.0.0.1 (not localhost) and open the app at that address.
     SPOTIFY_REDIRECT_URI: str = "http://127.0.0.1:18796/api/spotify/callback"
 
+    # Apple Music (MusicKit). Needs an Apple Developer account: create a MusicKit key at
+    # https://developer.apple.com/account/resources/authkeys/list and fill in all three values.
+    APPLE_MUSIC_TEAM_ID: Optional[str] = None
+    APPLE_MUSIC_KEY_ID: Optional[str] = None
+    # Contents of the .p8 file; newlines may be written as \n so it fits on one .env line.
+    APPLE_MUSIC_PRIVATE_KEY: Optional[str] = None
+
 
 settings = Settings()
