@@ -248,6 +248,12 @@ export interface DashboardStats {
   currentStreak: number;
   bestStreak: number;
   artistOfWeek: string;
+  artistOfWeekId?: string | null;
+  artistOfWeekImageUrl?: string | null;
+  artistOfDay: string;
+  artistOfDayId?: string | null;
+  artistOfDayImageUrl?: string | null;
+  artistOfDayAccent?: string | null;
   favoriteGenre: string;
   hottestTrack: string;
 }

@@ -1,4 +1,5 @@
 """Per-user stats, activity and leaderboard computed from stored game rounds."""
+import random
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -6,7 +7,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import case, func
 from sqlmodel import Session, col, select
 
-from app.db.models import Artist, Favorite, GameRound, GameSession, Track, User
+from app.db.models import Artist, Favorite, GameRound, GameSession, Listen, Track, User
 from app.lib.names import initials_for
 
 PALETTE = ["#D6FF00", "#FF3C8B", "#19D3D1", "#9B8CFF", "#FF8A1F"]
@@ -34,6 +35,35 @@ def _streaks(flags: List[bool]):
         run = run + 1 if ok else 0
         best = max(best, run)
     return best, run  # best run, trailing (current) run
+
+
+def artist_of_day(artists: List[Dict[str, Any]], today) -> Optional[Dict[str, Any]]:
+    """Random-looking but stable for a given calendar day (UTC), same for everyone."""
+    if not artists:
+        return None
+    ordered = sorted(artists, key=lambda a: a["id"])
+    return random.Random(today.toordinal()).choice(ordered)
+
+
+def artist_of_week(session: Session, user: User, artists: List[Dict[str, Any]], now: datetime) -> Optional[Dict[str, Any]]:
+    """Artist the user played most since Monday 00:00 UTC; before any plays this week, last week's top."""
+    monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    by_id = {a["id"]: a for a in artists}
+
+    def top(start: datetime, end: datetime) -> Optional[Dict[str, Any]]:
+        rows = session.exec(
+            select(Track.artist_id, func.count(Listen.id).label("n"), func.max(Listen.played_at).label("last"))
+            .join(Track, Listen.track_id == Track.id)
+            .where(Listen.user_id == user.id, Listen.played_at >= start, Listen.played_at < end)
+            .group_by(Track.artist_id)
+        ).all()
+        rows = [r for r in rows if r[0] in by_id]
+        if not rows:
+            return None
+        best = max(rows, key=lambda r: (r[1], aware(r[2])))
+        return by_id[best[0]]
+
+    return top(monday, monday + timedelta(days=7)) or top(monday - timedelta(days=7), monday)
 
 
 def dashboard_stats(session: Session, user: User, artists: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -85,7 +115,8 @@ def dashboard_stats(session: Session, user: User, artists: List[Dict[str, Any]])
     track_counts = Counter(t.title for _, _, t in rows)
     hottest = track_counts.most_common(1)[0][0] if track_counts else "—"
 
-    week = now.isocalendar()[1]
+    aotd = artist_of_day(artists, now.date())
+    aotw = artist_of_week(session, user, artists, now)
     return {
         "stats": {
             "gamesPlayed": len(completed),
@@ -93,7 +124,13 @@ def dashboard_stats(session: Session, user: User, artists: List[Dict[str, Any]])
             "totalPoints": sum(s.score for s in sessions),
             "currentStreak": current_streak,
             "bestStreak": best_streak,
-            "artistOfWeek": artists[week % len(artists)]["name"] if artists else "—",
+            "artistOfWeek": aotw["name"] if aotw else "—",
+            "artistOfWeekId": aotw["id"] if aotw else None,
+            "artistOfWeekImageUrl": aotw["imageUrl"] if aotw else None,
+            "artistOfDay": aotd["name"] if aotd else "—",
+            "artistOfDayId": aotd["id"] if aotd else None,
+            "artistOfDayImageUrl": aotd["imageUrl"] if aotd else None,
+            "artistOfDayAccent": aotd["accent"] if aotd else None,
             "favoriteGenre": favorite_genre,
             "hottestTrack": hottest,
         },

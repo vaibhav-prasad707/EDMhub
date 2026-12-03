@@ -986,6 +986,18 @@ components:
           type: integer
         artistOfWeek:
           type: string
+        artistOfWeekId:
+          type: [string, "null"]
+        artistOfWeekImageUrl:
+          type: [string, "null"]
+        artistOfDay:
+          type: string
+        artistOfDayId:
+          type: [string, "null"]
+        artistOfDayImageUrl:
+          type: [string, "null"]
+        artistOfDayAccent:
+          type: [string, "null"]
         favoriteGenre:
           type: string
         hottestTrack:
