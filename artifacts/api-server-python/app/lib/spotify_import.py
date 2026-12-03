@@ -128,6 +128,9 @@ def sync_catalog(
         else:
             row.spotify_id = spotify_artist["id"]
             row.genres = genres
+            images = spotify_artist.get("images") or []
+            if images and row.image_url in IMAGE_URLS:  # replace a stock placeholder with the real photo
+                row.image_url = images[0]["url"]
             row.sort_order = order
             report.artists_updated += 1
         session.add(row)

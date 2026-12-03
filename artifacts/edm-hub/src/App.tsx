@@ -77,6 +77,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { Link, Route, Switch, useLocation } from 'wouter';
 import NotFound from '@/pages/not-found';
 import { PlayerProvider, usePlayer } from '@/lib/player';
@@ -120,7 +121,7 @@ function QueryError({ onRetry }: { onRetry: () => void }) {
 }
 
 function EmptyState({ title, detail }: { title: string; detail: string }) {
-  return <div className="ink-border bg-[#f3e8cf] p-8 text-center" data-testid="status-empty"><Disc3 className="mx-auto mb-4 h-9 w-9" /><p className="zine-label">Nothing in the pile yet</p><h3 className="display mt-3 text-3xl">{title}</h3><p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">{detail}</p></div>;
+  return <div className="ink-border bg-card p-8 text-center" data-testid="status-empty"><Disc3 className="mx-auto mb-4 h-9 w-9" /><p className="zine-label">Nothing in the pile yet</p><h3 className="display mt-3 text-3xl">{title}</h3><p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">{detail}</p></div>;
 }
 
 function AuthPage() {
@@ -149,7 +150,7 @@ function AuthPage() {
   return <div className="paper-grain grid min-h-[100dvh] place-items-center bg-background px-5 py-10">
     <div className="w-full max-w-md">
       <div className="mb-8 flex items-center gap-3"><span className="grid h-12 w-12 place-items-center border-2 border-foreground bg-primary text-xl font-black"><Music2 /></span><span className="display text-3xl tracking-[-.08em]">EDM HUB<span className="text-primary">.</span></span></div>
-      <form onSubmit={submit} className="ink-border hard-shadow animate-rise bg-[#f3e8cf] p-6 md:p-8" data-testid="form-auth">
+      <form onSubmit={submit} className="ink-border hard-shadow animate-rise bg-card p-6 md:p-8" data-testid="form-auth">
         <p className="zine-label">{mode === 'login' ? 'Back to the booth' : 'New crate digger'}</p>
         <h1 className="display mt-3 text-5xl">{mode === 'login' ? 'Sign in.' : 'Join up.'}</h1>
         <label className="mt-6 block"><span className="zine-label">Username</span><input value={username} onChange={e => setUsername(e.target.value)} required minLength={mode === 'signup' ? 3 : undefined} maxLength={30} autoComplete="username" className={field} data-testid="input-username" /></label>
@@ -201,7 +202,7 @@ function Shell({ children }: { children: ReactNode }) {
       <div className="mt-auto border-t border-sidebar-foreground/30 pt-5"><div className="zine-label text-sidebar-foreground/60">Session status</div><div className="mt-3 flex items-center gap-2 text-sm"><span className="h-2 w-2 rounded-full bg-primary" /> Live crate active</div>{user && <div className="mt-4 flex items-center justify-between gap-2 border border-sidebar-foreground/40 px-2 py-2"><span className="truncate text-xs font-bold" data-testid="text-current-user">{user.username}</span><button onClick={() => logout.mutate(undefined, { onSettled: () => window.location.assign('/') })} disabled={logout.isPending} className="zine-label shrink-0 text-primary underline" data-testid="button-logout">Sign out</button></div>}<div className="mt-3 flex items-center justify-between gap-2 border border-sidebar-foreground/40 px-2 py-2"><span className="zine-label text-sidebar-foreground/70" data-testid="text-spotify-status">{spotify.connected ? (spotify.ready ? 'Spotify live' : 'Spotify linking') : 'Spotify'}</span><button onClick={spotify.connected ? spotify.disconnect : spotify.connect} disabled={spotify.busy} className="zine-label shrink-0 text-primary underline disabled:opacity-60" data-testid="button-spotify-toggle">{spotify.connected ? 'Disconnect' : 'Connect'}</button></div><div className="mt-5 flex gap-2"><span className="border border-sidebar-foreground/40 px-2 py-1 text-[10px]">V. 02</span><span className="border border-sidebar-foreground/40 px-2 py-1 text-[10px]">SF / 2024</span></div></div>
     </aside>
     {mobileOpen && <button className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMobileOpen(false)} aria-label="Close navigation" data-testid="button-overlay-close" />}
-    <main className="md:pl-[252px]"><header className="sticky top-0 z-20 flex h-[72px] items-center justify-between border-b-2 border-foreground bg-background/95 px-5 backdrop-blur md:px-9"><button className="md:hidden" onClick={() => setMobileOpen(true)} data-testid="button-open-menu"><Menu /></button><div className="hidden items-center gap-2 md:flex"><span className="zine-label">EDM HUB /</span><span className="text-sm font-bold capitalize">{location === '/' ? 'overview' : location.slice(1)}</span></div><div className="ml-auto flex items-center gap-3"><div className="hidden items-center gap-2 border-2 border-foreground bg-card px-3 py-2 sm:flex"><span className="h-2 w-2 rounded-full bg-[#ff3b9d]" /><span className="zine-label">Broadcasting now</span></div><Link href="/profile" className="grid h-9 w-9 place-items-center border-2 border-foreground bg-primary font-bold" data-testid="link-header-profile">AJ</Link></div></header>{children}</main>
+    <main className="md:pl-[252px]"><header className="sticky top-0 z-20 flex h-[72px] items-center justify-between border-b-2 border-foreground bg-background/95 px-5 backdrop-blur md:px-9"><button className="md:hidden" onClick={() => setMobileOpen(true)} data-testid="button-open-menu"><Menu /></button><div className="hidden items-center gap-2 md:flex"><span className="zine-label">EDM HUB /</span><span className="text-sm font-bold capitalize">{location === '/' ? 'overview' : location.slice(1)}</span></div><div className="ml-auto flex items-center gap-3"><div className="hidden items-center gap-2 border-2 border-foreground bg-card px-3 py-2 sm:flex"><span className="h-2 w-2 rounded-full bg-[#ff3b9d]" /><span className="zine-label">Broadcasting now</span></div><ThemeToggle /><Link href="/profile" className="grid h-9 w-9 place-items-center border-2 border-foreground bg-primary font-bold" data-testid="link-header-profile">AJ</Link></div></header>{children}</main>
     <Player />
   </div>;
 }
