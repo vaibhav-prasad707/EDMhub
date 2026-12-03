@@ -149,3 +149,17 @@ class PlaylistTrack(SQLModel, table=True):
         default=None,
         sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
     )
+
+
+class Listen(SQLModel, table=True):
+    """One play of a track by a user; powers "Recently listened"."""
+
+    __tablename__ = "edm_listens"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: str = Field(index=True, foreign_key="edm_users.id")
+    track_id: str = Field(foreign_key="edm_tracks.id")
+    played_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True),
+    )

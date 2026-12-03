@@ -35,11 +35,14 @@ import type {
   HealthStatus,
   Leaderboard,
   ListArtistsParams,
+  ListRecentListensParams,
+  ListenInput,
   LoginInput,
   PlaylistDetail,
   PlaylistInput,
   PlaylistSummary,
   PlaylistTrackInput,
+  RecentListen,
   SearchCatalogParams,
   SearchResults,
   SignupInput,
@@ -1419,6 +1422,161 @@ export const useRemovePlaylistTrack = <TError = ErrorType<unknown>,
       > => {
       return useMutation(getRemovePlaylistTrackMutationOptions(options));
     }
+
+export const getRecordListenUrl = () => {
+
+
+
+
+  return `/api/listens`
+}
+
+/**
+ * @summary Record that the signed-in user played a track
+ */
+export const recordListen = async (listenInput: ListenInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getRecordListenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(listenInput)
+  }
+);}
+
+
+
+
+
+export const getRecordListenMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordListen>>, TError,{data: BodyType<ListenInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordListen>>, TError,{data: BodyType<ListenInput>}, TContext> => {
+
+const mutationKey = ['recordListen'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordListen>>, {data: BodyType<ListenInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  recordListen(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordListenMutationResult = NonNullable<Awaited<ReturnType<typeof recordListen>>>
+    export type RecordListenMutationBody = BodyType<ListenInput>
+    export type RecordListenMutationError = ErrorType<void>
+
+    /**
+ * @summary Record that the signed-in user played a track
+ */
+export const useRecordListen = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordListen>>, TError,{data: BodyType<ListenInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof recordListen>>,
+        TError,
+        {data: BodyType<ListenInput>},
+        TContext
+      > => {
+      return useMutation(getRecordListenMutationOptions(options));
+    }
+
+export const getListRecentListensUrl = (params?: ListRecentListensParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/listens/recent?${stringifiedParams}` : `/api/listens/recent`
+}
+
+/**
+ * @summary Tracks the signed-in user played most recently, newest first, one row per track
+ */
+export const listRecentListens = async (params?: ListRecentListensParams, options?: Parameters<typeof customFetch>[1]): Promise<RecentListen[]> => {
+
+  return customFetch<RecentListen[]>(getListRecentListensUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListRecentListensQueryKey = (params?: ListRecentListensParams,) => {
+    return [
+    `/api/listens/recent`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListRecentListensQueryOptions = <TData = Awaited<ReturnType<typeof listRecentListens>>, TError = ErrorType<void>>(params?: ListRecentListensParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listRecentListens>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListRecentListensQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listRecentListens>>> = ({ signal }) => listRecentListens(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listRecentListens>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListRecentListensQueryResult = NonNullable<Awaited<ReturnType<typeof listRecentListens>>>
+export type ListRecentListensQueryError = ErrorType<void>
+
+
+/**
+ * @summary Tracks the signed-in user played most recently, newest first, one row per track
+ */
+
+export function useListRecentListens<TData = Awaited<ReturnType<typeof listRecentListens>>, TError = ErrorType<void>>(
+ params?: ListRecentListensParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listRecentListens>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListRecentListensQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListGameArtistsUrl = () => {
 

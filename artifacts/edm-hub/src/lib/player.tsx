@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getGetSpotifyStatusQueryKey,
+  getListRecentListensQueryKey,
+  recordListen,
   getSpotifyAccessToken,
   getSpotifyAuthorizeUrl,
   useDisconnectSpotify,
@@ -134,17 +136,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [stopPreview]);
 
+  // Fire-and-forget: a failed log must never get in the way of playback.
+  const logListen = useCallback((track: Track) => {
+    recordListen({ trackId: track.id })
+      .then(() => qc.invalidateQueries({ queryKey: getListRecentListensQueryKey() }))
+      .catch(() => {});
+  }, [qc]);
+
   const start = useCallback(async (track: Track) => {
     setError(null);
     if (track.spotifyUri && sdkReady) {
-      if (await startSpotify(track)) return;
+      if (await startSpotify(track)) { logListen(track); return; }
       // Spotify refused (account not allowlisted, no Premium, ...): fall back to the preview clip.
-      if (startPreview(track)) { setError('Spotify playback unavailable, playing a preview'); return; }
+      if (startPreview(track)) { logListen(track); setError('Spotify playback unavailable, playing a preview'); return; }
       setError('Spotify playback failed for this account');
       return;
     }
-    if (!startPreview(track)) setError('No audio available for this track');
-  }, [sdkReady, startPreview, startSpotify]);
+    if (startPreview(track)) logListen(track);
+    else setError('No audio available for this track');
+  }, [sdkReady, startPreview, startSpotify, logListen]);
 
   const next = useCallback(() => {
     const queue = queueRef.current;

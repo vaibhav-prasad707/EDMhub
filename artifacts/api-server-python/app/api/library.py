@@ -1,5 +1,6 @@
 """Playlists and catalog search for the Library section."""
 import uuid
+from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,7 +9,7 @@ from sqlalchemy import func, or_
 from sqlmodel import Session, col, select
 
 from app.api.deps import get_current_user
-from app.db.models import Artist, Playlist, PlaylistTrack, Track, User
+from app.db.models import Artist, Listen, Playlist, PlaylistTrack, Track, User
 from app.db.session import get_session
 from app.lib.catalog import api_track
 
@@ -53,6 +54,17 @@ class PlaylistInput(BaseModel):
 
 class PlaylistTrackInput(BaseModel):
     trackId: str
+
+
+class ListenInput(BaseModel):
+    trackId: str
+
+
+class RecentListen(BaseModel):
+    track: TrackOut
+    artistId: str
+    artistImageUrl: str
+    playedAt: datetime
 
 
 class SearchArtist(BaseModel):
@@ -226,3 +238,37 @@ def remove_playlist_track(
         session.delete(row)
         session.commit()
     return _detail(session, playlist)
+
+
+@router.post("/listens", status_code=204)
+def record_listen(data: ListenInput, session: Session = Depends(get_session), user: User = Depends(get_current_user)):
+    if session.get(Track, data.trackId) is None:
+        raise _not_found("Track")
+    session.add(Listen(user_id=user.id, track_id=data.trackId))
+    session.commit()
+
+
+@router.get("/listens/recent", response_model=List[RecentListen])
+def recent_listens(
+    limit: int = Query(8, ge=1, le=30),
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    """The user's latest plays, one row per track (its most recent play), newest first."""
+    latest = (
+        select(Listen.track_id, func.max(Listen.played_at).label("played_at"))
+        .where(Listen.user_id == user.id)
+        .group_by(Listen.track_id)
+        .subquery()
+    )
+    rows = session.exec(
+        select(Track, Artist, latest.c.played_at)
+        .join(latest, latest.c.track_id == Track.id)
+        .join(Artist, Artist.id == Track.artist_id)
+        .order_by(latest.c.played_at.desc())
+        .limit(limit)
+    ).all()
+    return [
+        RecentListen(track=api_track(t, a.name), artistId=a.id, artistImageUrl=a.image_url, playedAt=played_at)
+        for t, a, played_at in rows
+    ]

@@ -148,6 +148,17 @@ export interface PlaylistTrackInput {
   trackId: string;
 }
 
+export interface ListenInput {
+  trackId: string;
+}
+
+export interface RecentListen {
+  track: Track;
+  artistId: string;
+  artistImageUrl: string;
+  playedAt: string;
+}
+
 export interface SearchArtist {
   id: string;
   name: string;
@@ -303,6 +314,14 @@ q: string;
 /**
  * @minimum 1
  * @maximum 20
+ */
+limit?: number;
+};
+
+export type ListRecentListensParams = {
+/**
+ * @minimum 1
+ * @maximum 30
  */
 limit?: number;
 };

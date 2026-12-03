@@ -6,6 +6,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from sqlmodel import Session, select
 
 from app.db.models import Artist, Track
+from app.lib.deezer_client import deezer_client, format_count
 from app.lib.edm_data import IMAGE_URLS
 from app.lib.text import fold, slugify, title_key
 
@@ -33,6 +34,12 @@ class SyncReport:
             f"{self.tracks_without_preview} without | "
             f"{self.artists_unchanged_network} already imported (not re-fetched)"
         )
+
+
+def _followers(name: str) -> str:
+    # Spotify no longer exposes follower counts to dev-mode apps; Deezer fan count is the stand-in.
+    fans = deezer_client.fan_count(name)
+    return format_count(fans) if fans is not None else "—"
 
 
 def _pick(values: Sequence[str], seed: str) -> str:
@@ -120,7 +127,7 @@ def sync_catalog(
                 bio=f"{spotify_artist['name']} · {', '.join(genres)}.",
                 genres=genres,
                 sort_order=order,
-                followers="—",  # Spotify no longer exposes follower counts to dev-mode apps
+                followers=_followers(spotify_artist["name"]),
                 accent=_pick(ACCENTS, name),
                 spotify_id=spotify_artist["id"],
             )
