@@ -51,6 +51,7 @@ class Track(SQLModel, table=True):
     preview_url: Optional[str] = None
     spotify_id: Optional[str] = Field(default=None, unique=True, index=True)
     spotify_uri: Optional[str] = None
+    cover_url: Optional[str] = None  # album art
     # "seed" = built-in placeholder catalog, "spotify" = imported by the sync script
     source: str = Field(default="seed", sa_column_kwargs={"server_default": "seed"})
 

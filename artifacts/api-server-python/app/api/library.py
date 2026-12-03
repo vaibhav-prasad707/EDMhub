@@ -26,6 +26,7 @@ class TrackOut(BaseModel):
     color: str
     previewUrl: Optional[str] = None
     spotifyUri: Optional[str] = None
+    coverUrl: Optional[str] = None
 
 
 class PlaylistSummary(BaseModel):

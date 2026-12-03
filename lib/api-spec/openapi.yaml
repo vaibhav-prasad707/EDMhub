@@ -687,6 +687,9 @@ components:
         spotifyUri:
           type: ["string", "null"]
           description: Spotify URI, present for tracks imported from Spotify
+        coverUrl:
+          type: ["string", "null"]
+          description: Album cover art URL
     Artist:
       type: object
       required: [id, name, imageUrl, bio, genres, followers, accent, topTrack]

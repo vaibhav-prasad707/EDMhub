@@ -75,6 +75,22 @@ class SpotifyClient:
                 break
         return found[:want]
 
+    def album_covers(self, track_ids: List[str]) -> Dict[str, str]:
+        """Album art URL per Spotify track id. One request per track: dev-mode apps are refused
+        the batch /tracks endpoint."""
+        covers: Dict[str, str] = {}
+        if not self.is_available():
+            return covers
+        for track_id in track_ids:
+            try:
+                images = self.sp.track(track_id).get("album", {}).get("images") or []
+            except Exception as e:
+                logger.warning("No cover for %s: %s", track_id, e)
+                continue
+            if images:
+                covers[track_id] = images[0]["url"]
+        return covers
+
 
 # Singleton instance for use throughout the app
 spotify_client = SpotifyClient()

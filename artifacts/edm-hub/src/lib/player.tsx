@@ -35,6 +35,13 @@ type PlayerState = {
   seek: (fraction: number) => void;
   setVolume: (volume: number) => void;
   next: () => void;
+  previous: () => void;
+  userQueue: Track[]; // explicit "up next" list; always plays before the surrounding list
+  playNext: (track: Track) => void;
+  addToQueue: (track: Track) => void;
+  removeFromQueue: (index: number) => void;
+  clearQueue: () => void;
+  playFromQueue: (index: number) => void;
 };
 
 const PlayerContext = createContext<PlayerState | null>(null);
@@ -61,6 +68,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const deviceRef = useRef<string | null>(null);
   const engineRef = useRef<'preview' | 'spotify'>('preview');
   const queueRef = useRef<Track[]>([]);
+  const userQueueRef = useRef<Track[]>([]);
+  const historyRef = useRef<Track[]>([]); // tracks played before the current one, most recent last
+  const timeRef = useRef(0);
   const currentRef = useRef<Track | null>(null);
   const volumeRef = useRef(0.8);
   const spotifyClock = useRef({ position: 0, at: 0, paused: true });
@@ -73,6 +83,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(0.8);
+  const [userQueue, setUserQueueState] = useState<Track[]>([]);
   const [sdkReady, setSdkReady] = useState(false);
   const [connecting, setConnecting] = useState(false);
 
@@ -143,8 +154,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       .catch(() => {});
   }, [qc]);
 
-  const start = useCallback(async (track: Track) => {
+  const start = useCallback(async (track: Track, opts?: { back?: boolean }) => {
     setError(null);
+    const prev = currentRef.current;
+    if (!opts?.back && prev && prev.id !== track.id) historyRef.current = [...historyRef.current.slice(-49), prev];
     if (track.spotifyUri && sdkReady) {
       if (await startSpotify(track)) { logListen(track); return; }
       // Spotify refused (account not allowlisted, no Premium, ...): fall back to the preview clip.
@@ -156,15 +169,32 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     else setError('No audio available for this track');
   }, [sdkReady, startPreview, startSpotify, logListen]);
 
+  const setUserQueue = useCallback((q: Track[]) => {
+    userQueueRef.current = q;
+    setUserQueueState(q);
+  }, []);
+
   const next = useCallback(() => {
+    // Anything the user queued up goes first, then we fall back to the list being played.
+    const [upNext, ...rest] = userQueueRef.current;
+    if (upNext) { setUserQueue(rest); void start(upNext); return; }
     const queue = queueRef.current;
     const idx = queue.findIndex(t => t.id === currentRef.current?.id);
     if (idx >= 0 && queue.length > 1) void start(queue[(idx + 1) % queue.length]);
+  }, [start, setUserQueue]);
+
+  const previous = useCallback(() => {
+    // Like most players: past the first few seconds, "previous" restarts the song instead.
+    if (currentRef.current && timeRef.current > 3) { seekRef.current(0); return; }
+    const prev = historyRef.current.pop();
+    if (prev) void start(prev, { back: true });
+    else if (currentRef.current) seekRef.current(0);
   }, [start]);
 
   // `next` changes whenever Spotify becomes ready (it depends on `start`, which depends on `sdkReady`).
   // The two engine effects below must not re-run for that, or they would tear down the audio element
   // and the Spotify player mid-song, so they call it through a ref instead.
+  const seekRef = useRef<(f: number) => void>(() => {});
   const nextRef = useRef(next);
   useEffect(() => { nextRef.current = next; }, [next]);
 
@@ -275,6 +305,30 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     void start(track);
   }, [canPlay, start]);
 
+  const playNext = useCallback((track: Track) => {
+    if (!canPlay(track)) return;
+    setUserQueue([track, ...userQueueRef.current]);
+  }, [canPlay, setUserQueue]);
+
+  const addToQueue = useCallback((track: Track) => {
+    if (!canPlay(track)) return;
+    setUserQueue([...userQueueRef.current, track]);
+  }, [canPlay, setUserQueue]);
+
+  const removeFromQueue = useCallback((index: number) => {
+    setUserQueue(userQueueRef.current.filter((_, i) => i !== index));
+  }, [setUserQueue]);
+
+  const clearQueue = useCallback(() => setUserQueue([]), [setUserQueue]);
+
+  const playFromQueue = useCallback((index: number) => {
+    const track = userQueueRef.current[index];
+    if (!track) return;
+    setUserQueue(userQueueRef.current.slice(index + 1));
+    void spotifyRef.current?.activateElement();
+    void start(track);
+  }, [setUserQueue, start]);
+
   const toggle = useCallback(() => {
     if (!currentRef.current) return;
     if (engineRef.current === 'spotify') { void spotifyRef.current?.togglePlay(); return; }
@@ -293,6 +347,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const audio = audioRef.current;
     if (audio && Number.isFinite(audio.duration)) audio.currentTime = f * audio.duration;
   }, [duration]);
+
+  useEffect(() => { seekRef.current = seek; }, [seek]);
+  useEffect(() => { timeRef.current = currentTime; }, [currentTime]);
 
   const setVolume = useCallback((value: number) => {
     const v = Math.min(Math.max(value, 0), 1);
@@ -324,8 +381,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }), [connected, sdkReady, connecting, disconnectMutation, qc]);
 
   const value = useMemo(
-    () => ({ current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next }),
-    [current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next],
+    () => ({ current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next, previous, userQueue, playNext, addToQueue, removeFromQueue, clearQueue, playFromQueue }),
+    [current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next, previous, userQueue, playNext, addToQueue, removeFromQueue, clearQueue, playFromQueue],
   );
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }

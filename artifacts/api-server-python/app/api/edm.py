@@ -39,6 +39,7 @@ class Track(BaseModel):
     color: str
     previewUrl: Optional[str] = None
     spotifyUri: Optional[str] = None
+    coverUrl: Optional[str] = None
 
 
 class Artist(BaseModel):

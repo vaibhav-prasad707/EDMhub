@@ -14,6 +14,7 @@ STATEMENTS = [
     "ALTER TABLE edm_tracks ADD COLUMN IF NOT EXISTS spotify_id VARCHAR",
     "ALTER TABLE edm_tracks ADD COLUMN IF NOT EXISTS spotify_uri VARCHAR",
     "ALTER TABLE edm_tracks ADD COLUMN IF NOT EXISTS source VARCHAR NOT NULL DEFAULT 'seed'",
+    "ALTER TABLE edm_tracks ADD COLUMN IF NOT EXISTS cover_url VARCHAR",
     "CREATE UNIQUE INDEX IF NOT EXISTS ix_edm_tracks_spotify_id ON edm_tracks (spotify_id)",
 ]
 

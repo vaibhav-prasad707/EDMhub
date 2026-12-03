@@ -35,5 +35,9 @@ def read_session_token(token: str) -> Optional[str]:
         payload = jwt.decode(token, settings.JWT_SECRET, algorithms=["HS256"])
     except jwt.PyJWTError:
         return None
+    # Other short-lived tokens signed with the same key (e.g. the Spotify link `state`) carry a
+    # `purpose` claim and are shown to third parties, so they must never work as a session.
+    if "purpose" in payload:
+        return None
     sub = payload.get("sub")
     return sub if isinstance(sub, str) else None

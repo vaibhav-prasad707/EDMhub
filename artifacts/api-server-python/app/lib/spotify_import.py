@@ -58,6 +58,11 @@ def release_year(album: Dict[str, Any]) -> int:
         return 0
 
 
+def album_cover(album: Dict[str, Any]) -> Optional[str]:
+    images = album.get("images") or []
+    return images[0]["url"] if images else None
+
+
 def match_preview(artist_name: str, track_name: str, itunes_songs: List[Dict[str, Any]]) -> Optional[str]:
     """Preview URL for a track, only when both the artist and the title agree."""
     wanted_artist = fold(artist_name)
@@ -160,6 +165,7 @@ def sync_catalog(
                     color=_pick(ACCENTS, item["id"]),
                     spotify_id=item["id"],
                     spotify_uri=item["uri"],
+                    cover_url=album_cover(item["album"]),
                     source="spotify",
                 )
                 report.tracks_added += 1
@@ -167,6 +173,9 @@ def sync_catalog(
                 report.tracks_updated += 1
                 if existing.artist_id == row.id:  # shared (collab) tracks stay with their first artist
                     existing.genre = primary_genre
+            cover = album_cover(item["album"])
+            if cover:
+                existing.cover_url = cover
             if preview:
                 existing.preview_url = preview  # never overwrite a known preview with "no match"
             session.add(existing)

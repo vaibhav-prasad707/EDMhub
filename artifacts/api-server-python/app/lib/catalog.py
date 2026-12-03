@@ -19,6 +19,7 @@ def api_track(track: Track, artist_name: str) -> Dict[str, Any]:
         "color": track.color,
         "previewUrl": track.preview_url,
         "spotifyUri": track.spotify_uri,
+        "coverUrl": track.cover_url,
     }
 
 

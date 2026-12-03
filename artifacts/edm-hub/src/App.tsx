@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
@@ -65,6 +66,7 @@ import {
   Heart,
   Library as LibraryIcon,
   ListMusic,
+  ListPlus,
   Menu,
   Music2,
   Pause,
@@ -72,6 +74,8 @@ import {
   Play,
   Plus,
   Search,
+  SkipBack,
+  SkipForward,
   Sparkles,
   Trash2,
   Trophy,
@@ -216,12 +220,81 @@ function formatTime(seconds: number) {
   return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
 
+function Cover({ track, className = '' }: { track: Track; className?: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [track.coverUrl]);
+  if (track.coverUrl && !failed) return <img src={track.coverUrl} alt="" loading="lazy" onError={() => setFailed(true)} className={`object-cover ${className}`} />;
+  return <div className={className} style={{ background: track.color }} />;
+}
+
+function QueueMenu({ track, size = 16, className = '' }: { track: Track; size?: number; className?: string }) {
+  const player = usePlayer();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const toggleMenu = () => {
+    if (open) { setOpen(false); return; }
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const right = window.innerWidth - r.right;
+    // Open upwards when there is no room below (e.g. the last row of a scrolling list).
+    setPos(window.innerHeight - r.bottom < 110 ? { bottom: window.innerHeight - r.top + 4, right } : { top: r.bottom + 4, right });
+    setOpen(true);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    return () => { window.removeEventListener('resize', close); window.removeEventListener('scroll', close, true); };
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey, true);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey, true); };
+  }, [open]);
+  const pick = (e: React.MouseEvent, fn: (t: Track) => void, title: string) => {
+    e.stopPropagation();
+    fn(track);
+    setOpen(false);
+    toast({ title, description: track.title });
+  };
+  const itemCls = 'block w-full px-3 py-2 text-left text-xs font-bold hover:bg-primary';
+  return <div ref={ref} className="relative shrink-0" onClick={e => e.stopPropagation()}>
+    <button type="button" onClick={toggleMenu} className={`grid place-items-center border-2 border-foreground bg-background hover:bg-primary ${className}`} aria-label={`Queue options for ${track.title}`} aria-haspopup="menu" aria-expanded={open} data-testid={`button-queue-menu-${track.id}`}><ListPlus size={size} /></button>
+    {open && pos && createPortal(<div ref={menuRef} role="menu" style={pos} onClick={e => e.stopPropagation()} className="fixed z-[70] w-40 border-2 border-foreground bg-background hard-shadow">
+      <button role="menuitem" type="button" className={itemCls} onClick={e => pick(e, player.playNext, 'Playing next')} data-testid={`button-play-next-${track.id}`}>PLAY NEXT</button>
+      <button role="menuitem" type="button" className={`${itemCls} border-t-2 border-foreground`} onClick={e => pick(e, player.addToQueue, 'Added to queue')} data-testid={`button-add-queue-${track.id}`}>ADD TO QUEUE</button>
+    </div>, document.body)}
+  </div>;
+}
+
+function QueuePanel({ onClose }: { onClose: () => void }) {
+  const player = usePlayer();
+  const { userQueue, current } = player;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return <section role="dialog" aria-label="Queue" className="absolute bottom-full right-4 mb-2 flex max-h-[60vh] w-[22rem] max-w-[calc(100vw-2rem)] flex-col border-2 border-foreground bg-background hard-shadow" data-testid="panel-queue">
+    <div className="flex items-center justify-between border-b-2 border-foreground px-3 py-2"><p className="zine-label">Up next / {userQueue.length}</p><div className="flex items-center gap-2">{userQueue.length > 0 && <button onClick={player.clearQueue} className="text-xs font-bold underline" data-testid="button-clear-queue">CLEAR</button>}<button onClick={onClose} aria-label="Close queue"><X size={16} /></button></div></div>
+    {current && <div className="border-b-2 border-foreground bg-card px-3 py-2"><p className="zine-label opacity-70">Now playing</p><p className="truncate text-sm font-bold">{current.title}</p><p className="truncate text-xs text-muted-foreground">{current.artistName}</p></div>}
+    <div className="min-h-0 flex-1 overflow-y-auto">{userQueue.length ? userQueue.map((t, i) => <div key={`${t.id}-${i}`} className="flex items-center gap-2 border-b border-foreground/30 px-3 py-2" data-testid={`row-queue-${i}`}><Cover track={t} className="h-8 w-8 shrink-0 border-2 border-foreground" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{t.title}</p><p className="truncate text-xs text-muted-foreground">{t.artistName}</p></div><button onClick={() => player.playFromQueue(i)} className="grid h-7 w-7 place-items-center border-2 border-foreground bg-primary" aria-label={`Play ${t.title} now`}><Play size={12} fill="currentColor" /></button><button onClick={() => player.removeFromQueue(i)} className="grid h-7 w-7 place-items-center border-2 border-foreground bg-background hover:bg-[#ff793f]" aria-label={`Remove ${t.title} from queue`}><X size={12} /></button></div>) : <p className="px-3 py-6 text-center text-xs text-muted-foreground">Nothing queued. Use the list-plus button on any track to play it next or add it here.</p>}</div>
+    <p className="border-t-2 border-foreground px-3 py-2 text-[11px] text-muted-foreground">After your queue, playback continues with the list you started from.</p>
+  </section>;
+}
+
 function TrackPlayButton({ track, queue, className = '', size = 16 }: { track: Track; queue?: Track[]; className?: string; size?: number }) {
   const player = usePlayer();
   const active = player.current?.id === track.id;
   const isPlaying = active && player.playing;
   if (!player.canPlay(track)) return null;
-  return <button onClick={e => { e.stopPropagation(); player.playTrack(track, queue); }} className={`grid shrink-0 place-items-center border-2 border-foreground bg-primary hover:bg-card ${className}`} aria-label={`${isPlaying ? 'Pause' : 'Play'} ${track.title}`} data-testid={`button-play-${track.id}`}>{isPlaying ? <Pause size={size} fill="currentColor" /> : <Play size={size} fill="currentColor" />}</button>;
+  return <><button onClick={e => { e.stopPropagation(); player.playTrack(track, queue); }} className={`grid shrink-0 place-items-center border-2 border-foreground bg-primary hover:bg-card ${className}`} aria-label={`${isPlaying ? 'Pause' : 'Play'} ${track.title}`} data-testid={`button-play-${track.id}`}>{isPlaying ? <Pause size={size} fill="currentColor" /> : <Play size={size} fill="currentColor" />}</button><QueueMenu track={track} size={size} className={className} /></>;
 }
 
 function Player() {
@@ -229,14 +302,24 @@ function Player() {
   const radioParams = { limit: 50 };
   const radio = useListArtists(radioParams, { query: { queryKey: getListArtistsQueryKey(radioParams) } });
   const radioQueue = useMemo(() => (radio.data ?? []).map(a => a.topTrack).filter(player.canPlay), [radio.data, player.canPlay]);
+  const [queueOpen, setQueueOpen] = useState(false);
   const { current, playing, loading, error, currentTime, duration, volume } = player;
   const onToggle = () => {
     if (current) player.toggle();
     else if (radioQueue.length) player.playTrack(radioQueue[0], radioQueue);
   };
   const totalLabel = duration > 0 ? formatTime(duration) : current?.duration ?? '00:00';
-  const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
-  return <div className="fixed bottom-0 left-0 right-0 z-30 border-t-2 border-foreground bg-[#ff3b9d] px-4 py-3 md:left-[252px]"><div className="mx-auto flex max-w-[1400px] items-center gap-4"><button onClick={onToggle} disabled={!current && !radioQueue.length} className="grid h-10 w-10 shrink-0 place-items-center border-2 border-foreground bg-primary hover:bg-card disabled:opacity-50" aria-label={playing ? 'Pause' : 'Play'} data-testid="button-player-toggle">{playing ? <span className="font-bold">Ⅱ</span> : <Play size={16} fill="currentColor" />}</button><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-sm font-bold" data-testid="text-player-title">{current ? current.title : 'Night Shift Radio'}</p>{playing && <span className="music-eq text-foreground"><i /><i /><i /><i /></span>}</div><p className="zine-label truncate opacity-70" data-testid="text-player-subtitle">{error ?? (loading ? 'TUNING IN...' : current ? `${current.artistName} / ${current.genre}` : 'EDM HUB SELECTS / SIGNAL 004')}</p></div><div className="hidden items-center gap-2 sm:flex"><span className="zine-label" data-testid="text-player-time">{formatTime(currentTime)}</span><div className="h-1 w-28 cursor-pointer bg-foreground/30" role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} onClick={e => { const r = e.currentTarget.getBoundingClientRect(); player.seek((e.clientX - r.left) / r.width); }}><div className="h-full bg-foreground" style={{ width: `${progress}%` }} /></div><span className="zine-label">{totalLabel}</span></div><input type="range" min={0} max={1} step={0.05} value={volume} onChange={e => player.setVolume(Number(e.target.value))} className="hidden w-20 accent-black md:block" aria-label="Volume" data-testid="input-player-volume" /><button className="hidden border-l-2 border-foreground pl-4 sm:block" data-testid="button-player-queue"><ListMusic size={19} /></button></div></div>;
+  const shownTime = duration > 0 ? Math.min(currentTime, duration) : currentTime;
+  const progress = duration > 0 ? (shownTime / duration) * 100 : 0;
+  const btn = 'grid shrink-0 place-items-center border-2 border-foreground bg-background hover:bg-card disabled:opacity-40';
+  return <div className="fixed bottom-0 left-0 right-0 z-30 border-t-2 border-foreground bg-[#ff3b9d] px-4 py-3 md:left-[252px]"><div className="mx-auto grid max-w-[1400px] grid-cols-[1fr_auto] items-center gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+    <div className="flex min-w-0 items-center gap-3">{current && <Cover track={current} className="h-12 w-12 shrink-0 border-2 border-foreground" />}<div className="min-w-0"><div className="flex items-center gap-2"><p className="truncate text-sm font-bold" data-testid="text-player-title">{current ? current.title : 'Night Shift Radio'}</p>{playing && <span className="music-eq text-foreground"><i /><i /><i /><i /></span>}</div><p className="zine-label truncate opacity-70" data-testid="text-player-subtitle">{error ?? (loading ? 'TUNING IN...' : current ? `${current.artistName} / ${current.genre}` : 'EDM HUB SELECTS / SIGNAL 004')}</p></div></div>
+    <div className="flex flex-col items-center gap-2">
+      <div className="flex items-center gap-3"><button onClick={player.previous} disabled={!current} className={`${btn} h-9 w-9`} aria-label="Previous track" data-testid="button-player-previous"><SkipBack size={16} fill="currentColor" /></button><button onClick={onToggle} disabled={!current && !radioQueue.length} className="grid h-11 w-11 shrink-0 place-items-center border-2 border-foreground bg-primary hover:bg-card disabled:opacity-50" aria-label={playing ? 'Pause' : 'Play'} data-testid="button-player-toggle">{playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}</button><button onClick={player.next} disabled={!current} className={`${btn} h-9 w-9`} aria-label="Next track" data-testid="button-player-next"><SkipForward size={16} fill="currentColor" /></button></div>
+      <div className="hidden items-center gap-2 sm:flex"><span className="zine-label w-10 text-right tabular-nums" data-testid="text-player-time">{formatTime(shownTime)}</span><div className="h-1.5 w-48 shrink-0 cursor-pointer bg-foreground/30 lg:w-80" role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} onClick={e => { const r = e.currentTarget.getBoundingClientRect(); player.seek((e.clientX - r.left) / r.width); }}><div className="h-full bg-foreground" style={{ width: `${progress}%` }} /></div><span className="zine-label w-10 tabular-nums">{totalLabel}</span></div>
+    </div>
+    <div className="flex items-center justify-end gap-4"><input type="range" min={0} max={1} step={0.05} value={volume} onChange={e => player.setVolume(Number(e.target.value))} className="hidden w-20 shrink-0 accent-black md:block" aria-label="Volume" data-testid="input-player-volume" /><div className="relative hidden shrink-0 items-center border-l-2 border-foreground pl-4 pr-2 sm:flex">{queueOpen && <QueuePanel onClose={() => setQueueOpen(false)} />}<button onClick={() => setQueueOpen(o => !o)} className="relative p-1" aria-label="Queue" aria-expanded={queueOpen} data-testid="button-player-queue"><ListMusic size={19} />{player.userQueue.length > 0 && <span className="absolute -right-2 -top-2 z-10 grid h-4 min-w-4 place-items-center border border-foreground bg-primary px-1 text-[10px] font-bold">{player.userQueue.length}</span>}</button></div></div>
+  </div></div>;
 }
 
 function PageFrame({ eyebrow, title, intro, children, accent = '#c7ff23' }: { eyebrow: string; title: string; intro?: string; children: ReactNode; accent?: string }) {
@@ -260,7 +343,7 @@ function ArtistDrawer({ artistId, onClose }: { artistId: string; onClose: () => 
     document.body.style.overflow = 'hidden';
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prevOverflow; };
   }, [onClose]);
-  return <div className="fixed inset-0 z-50 grid place-items-center bg-foreground/50 p-4" onClick={onClose}><section role="dialog" aria-modal="true" className="relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden border-2 border-foreground bg-background hard-shadow" onClick={e => e.stopPropagation()}><button onClick={onClose} className="absolute right-3 top-3 z-10 grid h-10 w-10 place-items-center border-2 border-foreground bg-primary" aria-label="Close" data-testid="button-close-artist"><X /></button>{isLoading && <div className="p-8"><LoadingBlock label="Pulling the artist file..." /></div>}{isError && <div className="p-8"><QueryError onRetry={() => refetch()} /></div>}{data && <><div className="shrink-0 border-b-2 border-foreground p-5 pr-16 md:p-6 md:pr-16"><div className="flex items-center gap-5"><img src={data.imageUrl} alt={data.name} className="h-24 w-24 shrink-0 border-2 border-foreground object-cover md:h-32 md:w-32" /><div className="min-w-0"><p className="zine-label">Artist file / {data.genres?.join(' · ')}</p><h2 className="display mt-2 break-words text-3xl md:text-4xl">{data.name}</h2><div className="mt-3 flex items-center gap-3"><span className="border-2 border-foreground bg-[#16d9d2] px-2 py-1 text-sm font-bold">{data.followers}</span><span className="zine-label">listeners in the wild</span></div></div></div><p className="mt-4 line-clamp-2 text-sm leading-6">{data.bio}</p></div><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 md:p-6"><h3 className="display text-2xl">Top tracks</h3><div className="mt-3 divide-y-2 divide-foreground border-y-2 border-foreground">{data.topTracks?.map((track, i) => <div key={track.id} className="flex items-center gap-3 py-3"><span className="zine-label w-6">0{i + 1}</span><div className="h-10 w-10 shrink-0" style={{ background: track.color }} /><div className="min-w-0 flex-1"><p className="truncate font-bold">{track.title}</p><p className="zine-label text-muted-foreground">{track.genre} / {track.releaseYear}</p></div><span className="zine-label">{track.duration}</span><TrackPlayButton track={track} queue={data.topTracks} className="h-9 w-9" size={14} /></div>)}</div></div></>}</section></div>;
+  return <div className="fixed inset-0 z-50 grid place-items-center bg-foreground/50 p-4" onClick={onClose}><section role="dialog" aria-modal="true" className="relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden border-2 border-foreground bg-background hard-shadow" onClick={e => e.stopPropagation()}><button onClick={onClose} className="absolute right-3 top-3 z-10 grid h-10 w-10 place-items-center border-2 border-foreground bg-primary" aria-label="Close" data-testid="button-close-artist"><X /></button>{isLoading && <div className="p-8"><LoadingBlock label="Pulling the artist file..." /></div>}{isError && <div className="p-8"><QueryError onRetry={() => refetch()} /></div>}{data && <><div className="shrink-0 border-b-2 border-foreground p-5 pr-16 md:p-6 md:pr-16"><div className="flex items-center gap-5"><img src={data.imageUrl} alt={data.name} className="h-24 w-24 shrink-0 border-2 border-foreground object-cover md:h-32 md:w-32" /><div className="min-w-0"><p className="zine-label">Artist file / {data.genres?.join(' · ')}</p><h2 className="display mt-2 break-words text-3xl md:text-4xl">{data.name}</h2><div className="mt-3 flex items-center gap-3"><span className="border-2 border-foreground bg-[#16d9d2] px-2 py-1 text-sm font-bold">{data.followers}</span><span className="zine-label">listeners in the wild</span></div></div></div><p className="mt-4 line-clamp-2 text-sm leading-6">{data.bio}</p></div><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 md:p-6"><h3 className="display text-2xl">Top tracks</h3><div className="mt-3 divide-y-2 divide-foreground border-y-2 border-foreground">{data.topTracks?.map((track, i) => <div key={track.id} className="flex items-center gap-3 py-3"><span className="zine-label w-6">0{i + 1}</span><Cover track={track} className="h-10 w-10 shrink-0" /><div className="min-w-0 flex-1"><p className="truncate font-bold">{track.title}</p><p className="zine-label text-muted-foreground">{track.genre} / {track.releaseYear}</p></div><span className="zine-label">{track.duration}</span><TrackPlayButton track={track} queue={data.topTracks} className="h-9 w-9" size={14} /></div>)}</div></div></>}</section></div>;
 }
 
 function timeAgo(iso: string) {
@@ -296,12 +379,16 @@ function Discover() {
   const [drawer, setDrawer] = useState<string | null>(null);
   const genres = useListGenres({ query: { queryKey: getListGenresQueryKey() } });
   const params = useMemo(() => ({ search: search || undefined, genre: genre || undefined, limit: 24 }), [search, genre]);
+  const songQuery = useDebounced(search.trim());
+  const songParams = { q: songQuery, limit: 10 };
+  const songs = useSearchCatalog(songParams, { query: { queryKey: getSearchCatalogQueryKey(songParams), enabled: songQuery.length > 0 } });
+  const songResults = songQuery ? songs.data?.tracks ?? [] : [];
   const artists = useListArtists(params, { query: { queryKey: getListArtistsQueryKey(params) } });
   const recs = useGetRecommendations({ genres: genre || undefined }, { query: { queryKey: getGetRecommendationsQueryKey({ genres: genre || undefined }) } });
   const favorite = useToggleArtistFavorite();
   const queryClient = useQueryClient();
   const onFavorite = (artist: Artist) => favorite.mutate({ artistId: artist.id }, { onSuccess: state => { queryClient.invalidateQueries({ queryKey: getListArtistsQueryKey(params) }); queryClient.invalidateQueries({ queryKey: getGetRecommendationsQueryKey({ genres: genre || undefined }) }); queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey() }); void state; } });
-  return <PageFrame eyebrow="Field notes / discovery" title="Find your next obsession." intro="Browse the artists shaping the edges of electronic music. Search by name, pull a genre thread, and follow it until the floor disappears."><div className="mb-8 grid gap-3 md:grid-cols-[1fr_auto]"><label className="flex items-center gap-3 border-2 border-foreground bg-card px-4 py-3"><Search size={20} /><input value={search} onChange={e => setSearch(e.target.value)} className="w-full bg-transparent outline-none placeholder:text-muted-foreground" placeholder="Search artists, scenes, aliases..." data-testid="input-search-artists" /></label><label className="relative flex items-center border-2 border-foreground bg-[#c7ff23] px-4 py-3"><select value={genre} onChange={e => setGenre(e.target.value)} className="appearance-none bg-transparent pr-8 text-sm font-bold outline-none" data-testid="select-genre"><option value="">ALL GENRES</option>{genres.data?.map(g => <option value={g.name} key={g.id}>{g.name.toUpperCase()} / {g.count}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3" size={16} /></label></div><div className="mb-10 flex gap-3 overflow-x-auto pb-2">{genres.data?.slice(0, 7).map((g, i) => <button onClick={() => setGenre(genre === g.name ? '' : g.name)} key={g.id} className={`shrink-0 border-2 border-foreground px-3 py-2 text-xs font-bold ${genre === g.name ? 'bg-[#ff3b9d]' : 'bg-card hover:bg-primary'}`} data-testid={`button-filter-${g.id}`}>{g.name}</button>)}</div>{search === '' && !genre && recs.data?.length ? <section className="mb-12"><div className="mb-4 flex items-end justify-between"><div><p className="zine-label">Curated for your ears</p><h2 className="display mt-2 text-4xl">The recommendation stack</h2></div><span className="zine-label">{recs.data.length} dispatches</span></div><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{recs.data.slice(0, 4).map(a => <ArtistCard key={a.id} artist={a} onFavorite={onFavorite} onOpen={a => setDrawer(a.id)} />)}</div></section> : null}<section><div className="mb-4 flex items-end justify-between border-t-2 border-foreground pt-7"><div><p className="zine-label">{search || genre ? 'Filtered artists' : 'All signal'}</p><h2 className="display mt-2 text-4xl">{search || genre ? 'Your results.' : 'The wider scene.'}</h2></div><span className="zine-label">{artists.data?.length || 0} artists</span></div>{artists.isLoading ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4"><LoadingBlock /><LoadingBlock /><LoadingBlock /><LoadingBlock /></div> : artists.isError ? <QueryError onRetry={() => artists.refetch()} /> : artists.data?.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{artists.data.map(a => <ArtistCard key={a.id} artist={a} onFavorite={onFavorite} onOpen={a => setDrawer(a.id)} />)}</div> : <EmptyState title="No artists on this wavelength." detail="Try a broader search or peel back the genre filter." />}</section>{drawer && <ArtistDrawer artistId={drawer} onClose={() => setDrawer(null)} />}</PageFrame>;
+  return <PageFrame eyebrow="Field notes / discovery" title="Find your next obsession." intro="Browse the artists shaping the edges of electronic music. Search by name, pull a genre thread, and follow it until the floor disappears."><div className="mb-8 grid gap-3 md:grid-cols-[1fr_auto]"><label className="flex items-center gap-3 border-2 border-foreground bg-card px-4 py-3"><Search size={20} /><input value={search} onChange={e => setSearch(e.target.value)} className="w-full bg-transparent outline-none placeholder:text-muted-foreground" placeholder="Search artists, songs, scenes..." data-testid="input-search-artists" /></label><label className="relative flex items-center border-2 border-foreground bg-[#c7ff23] px-4 py-3"><select value={genre} onChange={e => setGenre(e.target.value)} className="appearance-none bg-transparent pr-8 text-sm font-bold outline-none" data-testid="select-genre"><option value="">ALL GENRES</option>{genres.data?.map(g => <option value={g.name} key={g.id}>{g.name.toUpperCase()} / {g.count}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3" size={16} /></label></div><div className="mb-10 flex gap-3 overflow-x-auto pb-2">{genres.data?.slice(0, 7).map((g, i) => <button onClick={() => setGenre(genre === g.name ? '' : g.name)} key={g.id} className={`shrink-0 border-2 border-foreground px-3 py-2 text-xs font-bold ${genre === g.name ? 'bg-[#ff3b9d]' : 'bg-card hover:bg-primary'}`} data-testid={`button-filter-${g.id}`}>{g.name}</button>)}</div>{songResults.length > 0 && <section className="mb-10" data-testid="section-song-results"><div className="mb-4"><p className="zine-label">Songs matching “{songQuery}”</p><h2 className="display mt-2 text-4xl">Tracks.</h2></div><div className="divide-y-2 divide-foreground border-2 border-foreground bg-card">{songResults.map(t => <div key={t.id} className="flex items-center gap-3 p-3" data-testid={`row-song-result-${t.id}`}><Cover track={t} className="h-14 w-14 shrink-0 border-2 border-foreground" /><div className="min-w-0 flex-1"><p className="truncate font-bold">{t.title}</p><p className="truncate text-sm text-muted-foreground">{t.artistName} · {t.genre} · {t.releaseYear}</p></div><span className="zine-label hidden sm:inline">{t.duration}</span><TrackPlayButton track={t} queue={songResults} className="h-9 w-9" size={15} /></div>)}</div></section>}{search === '' && !genre && recs.data?.length ? <section className="mb-12"><div className="mb-4 flex items-end justify-between"><div><p className="zine-label">Curated for your ears</p><h2 className="display mt-2 text-4xl">The recommendation stack</h2></div><span className="zine-label">{recs.data.length} dispatches</span></div><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{recs.data.slice(0, 4).map(a => <ArtistCard key={a.id} artist={a} onFavorite={onFavorite} onOpen={a => setDrawer(a.id)} />)}</div></section> : null}<section><div className="mb-4 flex items-end justify-between border-t-2 border-foreground pt-7"><div><p className="zine-label">{search || genre ? 'Filtered artists' : 'All signal'}</p><h2 className="display mt-2 text-4xl">{search || genre ? 'Your results.' : 'The wider scene.'}</h2></div><span className="zine-label">{artists.data?.length || 0} artists</span></div>{artists.isLoading ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4"><LoadingBlock /><LoadingBlock /><LoadingBlock /><LoadingBlock /></div> : artists.isError ? <QueryError onRetry={() => artists.refetch()} /> : artists.data?.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{artists.data.map(a => <ArtistCard key={a.id} artist={a} onFavorite={onFavorite} onOpen={a => setDrawer(a.id)} />)}</div> : <EmptyState title="No artists on this wavelength." detail="Try a broader search or peel back the genre filter." />}</section>{drawer && <ArtistDrawer artistId={drawer} onClose={() => setDrawer(null)} />}</PageFrame>;
 }
 
 function Game() {
@@ -359,7 +446,7 @@ function useDebounced<T>(value: T, ms = 250): T {
 function SongRow({ track, queue, inPlaylist, canAdd, adding, onAdd }: { track: Track; queue?: Track[]; inPlaylist: boolean; canAdd: boolean; adding: boolean; onAdd: (track: Track) => void }) {
   return (
     <div className="flex items-center gap-3 px-3 py-2" data-testid={`row-song-${track.id}`}>
-      <div className="h-9 w-9 shrink-0 border-2 border-foreground" style={{ background: track.color }} />
+      <Cover track={track} className="h-9 w-9 shrink-0 border-2 border-foreground" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-bold">{track.title}</p>
         <p className="truncate text-xs text-muted-foreground">{track.artistName}</p>
@@ -487,7 +574,7 @@ function PlaylistPanel({ playlistId, onDeleted }: { playlistId: string; onDelete
           {pl.tracks.map((t, i) => (
             <div key={t.id} className="flex items-center gap-3 py-3" data-testid={`row-playlist-track-${t.id}`}>
               <span className="zine-label w-7">{String(i + 1).padStart(2, '0')}</span>
-              <div className="h-10 w-10 shrink-0 border-2 border-foreground" style={{ background: t.color }} />
+              <Cover track={t} className="h-10 w-10 shrink-0 border-2 border-foreground" />
               <div className="min-w-0 flex-1"><p className="truncate font-bold">{t.title}</p><p className="truncate text-xs text-muted-foreground">{t.artistName} · {t.genre} · {t.duration}</p></div>
               <TrackPlayButton track={t} queue={pl.tracks} className="h-9 w-9" size={15} />
               <button type="button" onClick={() => removeTrack.mutate({ playlistId, trackId: t.id }, { onSuccess: refresh, onError: () => toast({ title: 'Could not remove that song' }) })} disabled={removeTrack.isPending} className="grid h-9 w-9 shrink-0 place-items-center border-2 border-foreground bg-background hover:bg-[#ff793f]" aria-label={`Remove ${t.title}`} data-testid={`button-remove-track-${t.id}`}><X size={15} /></button>

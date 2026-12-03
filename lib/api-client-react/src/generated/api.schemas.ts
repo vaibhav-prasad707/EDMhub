@@ -71,6 +71,11 @@ export interface Track {
      * @nullable
      */
   spotifyUri?: string | null;
+  /**
+   * Album cover art URL
+   * @nullable
+   */
+  coverUrl?: string | null;
 }
 
 export interface Artist {
