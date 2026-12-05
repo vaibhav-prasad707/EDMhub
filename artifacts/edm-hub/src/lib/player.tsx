@@ -42,6 +42,10 @@ type PlayerState = {
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
   playFromQueue: (index: number) => void;
+  autoDj: boolean; // fade each track out and the next one in, starting the next before the old one ends
+  setAutoDj: (on: boolean) => void;
+  fadeSeconds: number;
+  setFadeSeconds: (seconds: number) => void;
 };
 
 const PlayerContext = createContext<PlayerState | null>(null);
@@ -61,6 +65,20 @@ async function spotifyToken(): Promise<string> {
   return t.accessToken;
 }
 
+const AUTO_DJ_KEY = 'edmhub.autoDj';
+const FADE_KEY = 'edmhub.fadeSeconds';
+const DEFAULT_FADE = 6;
+
+function readStored<T>(key: string, fallback: T, parse: (raw: string) => T | null): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const v = raw === null ? null : parse(raw);
+    return v ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -75,6 +93,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const volumeRef = useRef(0.8);
   const spotifyClock = useRef({ position: 0, at: 0, paused: true });
   const endedHandled = useRef(false);
+  const durationRef = useRef(0);
+  const gainRef = useRef(1); // Auto-DJ fade multiplier, applied on top of the user's volume
+  const djAdvanced = useRef(false); // the current track has already handed over to the next one
+  const autoDjRef = useRef(false);
+  const fadeRef = useRef(DEFAULT_FADE);
 
   const [current, setCurrent] = useState<Track | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -86,6 +109,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [userQueue, setUserQueueState] = useState<Track[]>([]);
   const [sdkReady, setSdkReady] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [autoDj, setAutoDjState] = useState(() => readStored(AUTO_DJ_KEY, false, r => r === '1'));
+  const [fadeSeconds, setFadeSecondsState] = useState(() =>
+    readStored(FADE_KEY, DEFAULT_FADE, r => { const n = Number(r); return Number.isFinite(n) && n >= 2 && n <= 12 ? n : null; }));
+  autoDjRef.current = autoDj;
+  fadeRef.current = fadeSeconds;
 
   const status = useGetSpotifyStatus({ query: { queryKey: getGetSpotifyStatusQueryKey(), staleTime: 60_000 } });
   const connected = status.data?.connected ?? false;
@@ -156,6 +184,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(async (track: Track, opts?: { back?: boolean }) => {
     setError(null);
+    djAdvanced.current = false;
+    if (autoDjRef.current) { gainRef.current = 0; applyVolumeRef.current(); } // the new track fades in from silence
     const prev = currentRef.current;
     if (!opts?.back && prev && prev.id !== track.id) historyRef.current = [...historyRef.current.slice(-49), prev];
     if (track.spotifyUri && sdkReady) {
@@ -195,6 +225,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // The two engine effects below must not re-run for that, or they would tear down the audio element
   // and the Spotify player mid-song, so they call it through a ref instead.
   const seekRef = useRef<(f: number) => void>(() => {});
+  const applyVolumeRef = useRef<() => void>(() => {});
   const nextRef = useRef(next);
   useEffect(() => { nextRef.current = next; }, [next]);
 
@@ -351,13 +382,65 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => { seekRef.current = seek; }, [seek]);
   useEffect(() => { timeRef.current = currentTime; }, [currentTime]);
 
+  // Both engines get the user's volume scaled by the Auto-DJ fade.
+  const applyVolume = useCallback(() => {
+    const v = volumeRef.current * gainRef.current;
+    if (audioRef.current) audioRef.current.volume = v;
+    void spotifyRef.current?.setVolume(v);
+  }, []);
+  useEffect(() => { applyVolumeRef.current = applyVolume; }, [applyVolume]);
+
   const setVolume = useCallback((value: number) => {
     const v = Math.min(Math.max(value, 0), 1);
     volumeRef.current = v;
-    if (audioRef.current) audioRef.current.volume = v;
-    void spotifyRef.current?.setVolume(v);
+    applyVolume();
     setVolumeState(v);
+  }, [applyVolume]);
+
+  const setAutoDj = useCallback((on: boolean) => {
+    setAutoDjState(on);
+    try { window.localStorage.setItem(AUTO_DJ_KEY, on ? '1' : '0'); } catch { /* storage unavailable */ }
   }, []);
+
+  const setFadeSeconds = useCallback((seconds: number) => {
+    const n = Math.min(Math.max(Math.round(seconds), 2), 12);
+    setFadeSecondsState(n);
+    try { window.localStorage.setItem(FADE_KEY, String(n)); } catch { /* storage unavailable */ }
+  }, []);
+
+  useEffect(() => { durationRef.current = duration; }, [duration]);
+
+  // Auto-DJ: fade the track in over its first seconds and out over its last, and hand over to the next
+  // track just before the end so there is no dead air. Spotify only streams to one device at a time, so
+  // this is a dip transition (out, then in), not an overlapping crossfade.
+  useEffect(() => {
+    if (!autoDj) { gainRef.current = 1; applyVolume(); return; }
+    const id = window.setInterval(() => {
+      if (!currentRef.current) return;
+      const dur = durationRef.current;
+      if (dur <= 0) return;
+      let pos: number;
+      if (engineRef.current === 'spotify') {
+        const c = spotifyClock.current;
+        pos = (c.position + (c.paused ? 0 : Date.now() - c.at)) / 1000;
+      } else {
+        pos = audioRef.current?.currentTime ?? 0;
+      }
+      const queue = queueRef.current;
+      const hasNext = userQueueRef.current.length > 0 || (queue.length > 1 && queue.some(t => t.id === currentRef.current?.id));
+      const fade = Math.min(fadeRef.current, dur * 0.3);
+      const remaining = dur - pos;
+      const fadeIn = pos < fade ? pos / fade : 1;
+      const fadeOut = hasNext && remaining < fade ? remaining / fade : 1;
+      const gain = Math.min(Math.max(Math.min(fadeIn, fadeOut), 0), 1);
+      if (Math.abs(gain - gainRef.current) > 0.01) { gainRef.current = gain; applyVolume(); }
+      if (hasNext && !djAdvanced.current && remaining <= 0.4) {
+        djAdvanced.current = true;
+        nextRef.current();
+      }
+    }, 100);
+    return () => { window.clearInterval(id); gainRef.current = 1; applyVolume(); };
+  }, [autoDj, applyVolume]);
 
   const spotify = useMemo<SpotifyConnection>(() => ({
     connected,
@@ -381,8 +464,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }), [connected, sdkReady, connecting, disconnectMutation, qc]);
 
   const value = useMemo(
-    () => ({ current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next, previous, userQueue, playNext, addToQueue, removeFromQueue, clearQueue, playFromQueue }),
-    [current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next, previous, userQueue, playNext, addToQueue, removeFromQueue, clearQueue, playFromQueue],
+    () => ({ current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next, previous, userQueue, playNext, addToQueue, removeFromQueue, clearQueue, playFromQueue, autoDj, setAutoDj, fadeSeconds, setFadeSeconds }),
+    [current, playing, loading, error, currentTime, duration, volume, spotify, canPlay, playTrack, toggle, seek, setVolume, next, previous, userQueue, playNext, addToQueue, removeFromQueue, clearQueue, playFromQueue, autoDj, setAutoDj, fadeSeconds, setFadeSeconds],
   );
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }
