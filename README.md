@@ -1,4 +1,4 @@
-# EDM-Hub
+# EDM Hub
 
 **A neon-brutalist discovery playground for electronic dance music fans. Dig through artists, play a song-guessing game, build playlists, and track your stats.**
 
