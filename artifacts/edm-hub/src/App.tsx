@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
@@ -76,6 +76,7 @@ import {
   Search,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Trophy,
@@ -88,6 +89,9 @@ import { Link, Route, Switch, useLocation } from 'wouter';
 import NotFound from '@/pages/not-found';
 import { PlayerProvider, usePlayer } from '@/lib/player';
 import { useClip } from '@/lib/clip';
+
+// The mixer pulls in the audio engine, beat detector and time-stretch worklet, so it loads on demand.
+const MixerPage = lazy(() => import('@/pages/mixer/mixer-page'));
 import { toast } from '@/hooks/use-toast';
 
 function httpStatus(error: unknown): number | undefined {
@@ -198,6 +202,7 @@ function Shell({ children }: { children: ReactNode }) {
     { href: '/game', label: 'Guess the Track', icon: CircleHelp },
     { href: '/leaderboard', label: 'Leaderboard', icon: Trophy },
     { href: '/library', label: 'My Library', icon: LibraryIcon },
+    { href: '/mixer', label: 'Mixer', icon: SlidersHorizontal },
     { href: '/profile', label: 'Profile', icon: UserRound },
   ];
   return <div className="paper-grain min-h-[100dvh] bg-background pb-24">
@@ -675,7 +680,7 @@ function Profile() {
 }
 
 function Router() {
-  return <ErrorBoundary resetKey={window.location.pathname}><Switch><Route path="/" component={Overview} /><Route path="/discover" component={Discover} /><Route path="/game" component={Game} /><Route path="/leaderboard" component={Leaderboard} /><Route path="/library" component={Library} /><Route path="/profile" component={Profile} /><Route component={NotFound} /></Switch></ErrorBoundary>;
+  return <ErrorBoundary resetKey={window.location.pathname}><Switch><Route path="/" component={Overview} /><Route path="/discover" component={Discover} /><Route path="/game" component={Game} /><Route path="/leaderboard" component={Leaderboard} /><Route path="/library" component={Library} /><Route path="/mixer"><Suspense fallback={<LoadingBlock label="Warming up the decks..." />}><MixerPage /></Suspense></Route><Route path="/profile" component={Profile} /><Route component={NotFound} /></Switch></ErrorBoundary>;
 }
 
 function App() {
