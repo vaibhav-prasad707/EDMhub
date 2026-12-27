@@ -16,7 +16,7 @@ React + Vite frontend, FastAPI backend, PostgreSQL, and a generated OpenAPI clie
 
 ## Quick start
 
-You need Node 24, pnpm 10, Python 3.12+ and PostgreSQL 14+.
+You need Node 24, pnpm 10+, Python 3.12+ and PostgreSQL 14+.
 
 ```bash
 # 1. Install
